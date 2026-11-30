@@ -395,3 +395,69 @@ jobs:
           path: diagnostics/
           if-no-files-found: warn
           retention-days: 7
+
+  acr-push:
+    name: Push verified image to Azure Container Registry
+    needs: trivy-scan
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.trivy-scan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: acr-push-approval
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACR_NAME: secureopszohaibacr2026
+      IMAGE_NAME: secureops-api
+      SOURCE_IMAGE: secureops-api:ci-${{ github.sha }}
+
+    steps:
+      - name: Download verified image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: docker-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image-artifact
+
+      - name: Load and verify image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          docker load --input "$RUNNER_TEMP/image-artifact/image.tar"
+
+          expected_image_id="$(cat "$RUNNER_TEMP/image-artifact/image-id.txt")"
+          actual_image_id="$(docker image inspect --format '{{.Id}}' "$SOURCE_IMAGE")"
+
+          echo "Expected image: $expected_image_id"
+          echo "Actual image:   $actual_image_id"
+
+          if [[ "$actual_image_id" != "$expected_image_id" ]]; then
+            echo "Image verification failed." >&2
+            exit 1
+          fi
+
+          echo "Verified image matches the approved build."
+
+      - name: Log in to Microsoft Azure using OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Log in to Azure Container Registry
+        run: az acr login --name "$ACR_NAME"
+
+      - name: Tag and push verified image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          ACR_LOGIN_SERVER="${ACR_NAME}.azurecr.io"
+          TARGET_IMAGE="${ACR_LOGIN_SERVER}/${IMAGE_NAME}:${GITHUB_SHA}"
+
+          docker tag "$SOURCE_IMAGE" "$TARGET_IMAGE"
+          docker push "$TARGET_IMAGE"
+
+          echo "Successfully pushed: $TARGET_IMAGE"
