@@ -1,12 +1,16 @@
 # syntax=docker/dockerfile:1.7
 
-FROM python:3.12-slim-trixie AS builder
+FROM python:3.12-alpine3.23 AS builder
 
 WORKDIR /build
 
-RUN apt-get update \
-    && apt-get install --no-install-recommends -y build-essential \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache \
+    build-base \
+    cargo \
+    libuv-dev \
+    linux-headers \
+    pkgconf \
+    yaml-dev
 
 COPY requirements.txt .
 
@@ -15,23 +19,20 @@ RUN python -m pip wheel \
     --wheel-dir=/wheelhouse \
     -r requirements.txt
 
-FROM python:3.12-slim-trixie AS runtime
+FROM python:3.12-alpine3.23 AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     SECUREOPS_ENVIRONMENT=production \
     SECUREOPS_LOG_LEVEL=INFO
 
-RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk upgrade --no-cache \
+    && apk add --no-cache libuv yaml \
+    && addgroup -S -g 10001 secureops \
+    && adduser -S -D -H -u 10001 -G secureops \
+        -h /nonexistent --shell /bin/false secureops
 
 WORKDIR /app
-
-RUN groupadd --system --gid 10001 secureops \
-    && useradd --system --uid 10001 --gid secureops \
-        --no-create-home --home-dir /nonexistent \
-        --shell /usr/sbin/nologin secureops
 
 COPY requirements.txt /tmp/requirements.txt
 
