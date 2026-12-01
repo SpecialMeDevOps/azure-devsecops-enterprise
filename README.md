@@ -197,7 +197,7 @@ Compose publishes port 8000 on the host. The Compose service sets UID/GID `10001
 
 ## Docker security
 
-The [`Dockerfile`](Dockerfile) uses a builder stage to build wheels and a separate `python:3.12-slim-bookworm` runtime stage. It upgrades available OS packages during the build, installs the runtime requirements from the wheelhouse, copies only the app into the runtime image, and runs as UID/GID `10001:10001`. It exposes container port 8000 and defines a Docker health check against `/health`.
+The [`Dockerfile`](Dockerfile) uses a builder stage to build wheels and a separate `python:3.12-slim-trixie` runtime stage. It upgrades available OS packages during the build, installs only the runtime requirements from the wheelhouse, copies only the app into the runtime image, and runs as UID/GID `10001:10001`. It exposes container port 8000 and defines a Docker health check against `/health`.
 
 The [`compose.yaml`](compose.yaml) adds local runtime restrictions. These are configuration controls, not a security certification. The Docker base image uses a version tag rather than a digest, and runtime dependencies are version ranges; image and dependency reproducibility remain improvement areas.
 
@@ -220,15 +220,16 @@ The single workflow, [`.github/workflows/ci.yml`](.github/workflows/ci.yml), tri
 
 ### Latest available GitHub Actions result
 
-The latest run inspected was [CI run #7](https://github.com/SpecialMeDevOps/azure-devsecops-enterprise/actions/runs/45036822655) on `main`, for commit `dcedc44` on November 22, 2026:
+The latest run inspected was [CI run #9](https://github.com/SpecialMeDevOps/azure-devsecops-enterprise/actions/runs/46526440582) on `main`, for commit `7fbe401` on November 30, 2026:
 
 - The pytest and Python security job succeeded.
 - Docker build and container verification succeeded.
-- The Trivy image report contained **99 HIGH and 2 CRITICAL vulnerability findings**. Trivy identified Debian 12.15 in the image; findings include Debian OS packages.
-- Trivy enforcement failed the workflow, as intended. The Trivy JSON report and diagnostics were uploaded.
-- The filesystem report from that run contained no vulnerability entries.
+- The Trivy image report contained **94 HIGH and 2 CRITICAL findings** across Debian OS packages in the Debian 12.15 image. The report contained no Python-library vulnerability findings; the filesystem report contained no vulnerability entries.
+- The findings included Bookworm versions of `libsqlite3-0`, `zlib1g`, Kerberos libraries, and util-linux packages. The report did not provide `FixedVersion` values. Debian's security tracker lists Trixie fixes for several of these packages, including SQLite `3.46.1-7+deb13u2`, Kerberos `1.21.3-5+deb13u2`, zlib `1:1.3.dfsg+really1.3.1-1+deb13u1`, and util-linux `2.41.5-0+deb13u1`.
+- The supported Trixie release still has tracker entries marked vulnerable for some reported CVEs: ncurses `6.5+20250216-2` (CVE-2025-69720), SQLite `3.46.1-7+deb13u2` (CVE-2026-119373, CVE-2026-119374, CVE-2026-119379), ACL `2.3.2-2` (CVE-2026-54369), systemd `257.13-1~deb13u1` (CVE-2026-16742), util-linux `2.41.5-0+deb13u1` (CVE-2026-78410), and Perl `5.40.1-6+deb13u1` (CVE-2026-9538). The base-image change therefore requires a fresh Trivy scan and further package-level remediation; it is not evidence that the strict gate is already green.
+- Trivy enforcement failed the workflow, as intended. Both JSON reports and diagnostics were uploaded.
 
-These are findings from that specific run, not a claim about later images or scan results. Remediating the Debian base-image vulnerabilities and rerunning CI is an open task. The workflow status badge above reflects the latest GitHub Actions status and may change with later runs.
+These are findings from that specific run, not a claim about later images or scan results. The Dockerfile now uses the supported Debian Trixie Python image; a new CI build and scan are still required to assess the resulting image. The workflow status badge above reflects the latest GitHub Actions status and may change with later runs.
 
 ## Terraform infrastructure
 
@@ -286,7 +287,7 @@ For shared use, configure an **already-existing** Azure Storage account and priv
 - API authentication/authorization. Public ingress should remain disabled unless access control is designed and reviewed.
 - Key Vault integration, WAF, private networking, alerts, and production availability objectives.
 - Required reviewer protection settings for the named GitHub Environments; the YAML references the environments but does not configure repository protection rules.
-- Resolution of the current Trivy HIGH/CRITICAL image findings.
+- A successful post-migration Trivy scan and remediation of any findings that remain in the Debian Trixie runtime image.
 
 ## Repository structure
 
@@ -334,7 +335,7 @@ This tree lists tracked project files; local virtual environments and caches are
 
 ### In progress
 
-- Remediate the 99 HIGH and 2 CRITICAL findings in the latest inspected Trivy image report and rerun the CI workflow.
+- Rebuild and rescan the Debian Trixie image; resolve any remaining HIGH/CRITICAL findings without lowering the Trivy severity gate.
 - Verify the GitHub Environment protection rules for build and scan approvals.
 - Perform a read-only Azure inventory and decide which resources should be referenced, imported, or created.
 
